@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Relatórios - Painel Panavideo</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="#">
+                <span class="navbar-brand-text">Panavideo</span>
+            </a>
+
+            <button class="navbar-toggler ms-2" type="button" data-bs-toggle="collapse" data-bs-target="#mainNavbarCollapse" aria-controls="mainNavbarCollapse" aria-expanded="false" aria-label="Toggle navigation">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+
+            <div class="d-flex justify-content-center flex-grow-1 ms-auto me-auto position-absolute start-50 translate-middle-x">
+                <span class="navbar-text h5 mb-0 d-none d-lg-block">
+                    Relatórios do Sistema
+                </span>
+            </div>
+
+            <div class="collapse navbar-collapse" id="mainNavbarCollapse">
+                <ul class="navbar-nav ms-auto">
+                     <li id="validation-link-li" class="nav-item">
+                        <a class="nav-link" href="index.html">Painel de Processamento</a>
+                    </li>
+                    <li id="homologation-link-li" class="nav-item">
+                        <a class="nav-link" href="autuacao.html">Painel de Autuação</a>
+                    </li>
+                    <li id="admin-link-li" class="nav-item">
+                        <a class="nav-link" href="admin.html">Administração</a>
+                    </li>
+                     <li class="nav-item ms-lg-2"> 
+                        <a class="nav-link" href="#" id="logout-btn">
+                            <i class="fas fa-sign-out-alt me-1"></i> Sair
+                        </a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+    
+    <div class="container mt-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h3>Relatórios Disponíveis</h3>
+            <button id="refresh-reports" class="btn btn-outline-primary">
+                <i class="fas fa-sync-alt me-2"></i>Atualizar Lista
+            </button>
+        </div>
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <table class="table table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th scope="col">Nome do Ficheiro</th>
+                            <th scope="col">Última Modificação</th>
+                            <th scope="col">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody id="report-list">
+                        </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="reports.js"></script>
+    <script src="logout.js"></script>
+</body>
+</html>
