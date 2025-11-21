@@ -1,145 +1,453 @@
-// backend/report-worker.js
-const ExcelJS = require('exceljs');
-const db = require('./database.js'); 
-const pool = db; 
-const path = require('path');
+/**
+ * report-worker.js - Worker Central de Relatórios
+ * Orquestra a geração de todos os tipos de relatórios
+ * Executa agendamentos e gerencia fila de relatórios
+ */
+
 const cron = require('node-cron');
-const fs = require('fs/promises');
+const fs = require('fs').promises;
+const path = require('path');
+const pool = require('./database');
+const logger = require('./middleware/auditLogger').logger;
+const AutoacaoReportWorker = require('./autuacao-report-worker');
+const EvidenceReportWorker = require('./evidence-report-worker');
 
-require('dotenv').config({ path: path.join(__dirname, '.env') }); 
+class ReportWorker {
+  constructor() {
+    this.reportsDir = path.join(__dirname, 'public', 'reports');
+    this.reportQueue = [];
+    this.isProcessing = false;
+    this.maxConcurrentReports = 2;
+    this.init();
+  }
 
-const REPORTS_DIR = path.join(__dirname, 'public', 'reports');
-const FILE_PATH = path.join(REPORTS_DIR, 'relatorio-de-infracoes.xlsx');
-const MAX_RETRIES = 3;
-const RETRY_DELAY_MS = 15000; 
-
-const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-const deleteFileWithRetry = async () => {
-    for (let i = 0; i < MAX_RETRIES; i++) {
-        try {
-            await fs.unlink(FILE_PATH);
-            // [MUDANÇA V2.0] Log de exclusão removido ou simplificado
-            return true;
-        } catch (err) {
-            if (err.code === 'ENOENT') {
-                console.log("Planilha antiga não encontrada. Prosseguindo com a criação.");
-                return true;
-            }
-            if (i < MAX_RETRIES - 1) {
-                console.warn(`ERRO EBUSY na exclusão (tentativa ${i + 1}/${MAX_RETRIES}). A tentar excluir novamente em ${RETRY_DELAY_MS / 1000}s...`);
-                await delay(RETRY_DELAY_MS);
-            } else {
-                console.error(`ERRO FATAL na exclusão: O arquivo permanece bloqueado após ${MAX_RETRIES} tentativas.`, err);
-                return false;
-            }
-        }
-    }
-};
-
-const generateReport = async () => {
-    console.log(`[${new Date().toLocaleString('pt-BR')}] Executando worker de relatório de infrações...`);
-    
+  async init() {
     try {
-        await fs.mkdir(REPORTS_DIR, { recursive: true });
-        const deleteSuccess = await deleteFileWithRetry();
-        if (!deleteSuccess) {
-            console.error("Não foi possível garantir o acesso ao arquivo. Cancelando o relatório.");
-            return;
-        }
-        
-    } catch (dirError) {
-        console.error("Erro fatal ao criar o diretório de relatórios:", dirError);
-        return;
+      // Criar diretório de relatórios
+      await fs.mkdir(this.reportsDir, { recursive: true });
+
+      logger.info('✅ ReportWorker inicializado');
+
+      // Agendar limpeza de relatórios antigos (diariamente às 2 AM)
+      this.scheduleCleanup();
+
+      // Agendar relatório diário (diariamente às 8 AM)
+      this.scheduleDailyReport();
+
+      // Agendar relatório semanal (segundas às 9 AM)
+      this.scheduleWeeklyReport();
+
+    } catch (error) {
+      logger.error('❌ Erro ao inicializar ReportWorker:', error);
     }
+  }
 
-    const workbook = new ExcelJS.Workbook();
-    const worksheet = workbook.addWorksheet('Infrações');
-    
-    // [MUDANÇA V2.0] Nova Estrutura de Colunas com Nome do Processador
-    worksheet.columns = [
-        { header: 'ID Evidência', key: 'id', width: 15 }, 
-        { header: 'Data Captura', key: 'data', width: 15 }, 
-        { header: 'Horário Captura', key: 'horario', width: 15 },
-        { header: 'Placa', key: 'placa', width: 15 }, 
-        { header: 'Status', key: 'status', width: 25 },
-        { header: 'Câmera ID', key: 'camera_id', width: 20 }, 
-        { header: 'Processador', key: 'processed_by', width: 25 }, // V2.0: Nome do Processador
-        { header: 'Link da Imagem', key: 'link', width: 120 }
-    ];
-    // [MUDANÇA V2.0] Aplica filtro na nova linha 1
-    worksheet.autoFilter = { from: 'A1', to: 'H1' }; 
+  /**
+   * Agendar limpeza de relatórios antigos
+   */
+  scheduleCleanup() {
+    // Executar diariamente às 2 AM
+    cron.schedule('0 2 * * *', async () => {
+      try {
+        logger.info('🧹 Iniciando limpeza de relatórios antigos...');
+        await this.cleanupOldReports(30); // Manter últimos 30 dias
+        logger.info('✅ Limpeza de relatórios concluída');
+      } catch (error) {
+        logger.error('❌ Erro na limpeza de relatórios:', error);
+      }
+    });
 
-    const sql = `
-        SELECT id, image_filename, capture_timestamp, license_plate, status, camera_id, processed_by, validated_at
-        FROM evidences 
-        WHERE status <> $1 
-        ORDER BY capture_timestamp DESC
-    `;
-    
+    logger.info('📅 Agendamento de limpeza configurado (2 AM diariamente)');
+  }
+
+  /**
+   * Agendar relatório diário
+   */
+  scheduleDailyReport() {
+    // Executar diariamente às 8 AM
+    cron.schedule('0 8 * * *', async () => {
+      try {
+        logger.info('📊 Gerando relatório diário...');
+
+        const endDate = new Date();
+        const startDate = new Date(endDate.getTime() - 24 * 60 * 60 * 1000);
+
+        await this.generateCompleteReport(
+          startDate.toISOString().split('T')[0],
+          endDate.toISOString().split('T')[0],
+          'daily'
+        );
+
+        logger.info('✅ Relatório diário gerado com sucesso');
+      } catch (error) {
+        logger.error('❌ Erro ao gerar relatório diário:', error);
+      }
+    });
+
+    logger.info('📅 Agendamento de relatório diário configurado (8 AM)');
+  }
+
+  /**
+   * Agendar relatório semanal
+   */
+  scheduleWeeklyReport() {
+    // Executar segundas às 9 AM
+    cron.schedule('0 9 * * 1', async () => {
+      try {
+        logger.info('📊 Gerando relatório semanal...');
+
+        const endDate = new Date();
+        const startDate = new Date(endDate.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+        await this.generateCompleteReport(
+          startDate.toISOString().split('T')[0],
+          endDate.toISOString().split('T')[0],
+          'weekly'
+        );
+
+        logger.info('✅ Relatório semanal gerado com sucesso');
+      } catch (error) {
+        logger.error('❌ Erro ao gerar relatório semanal:', error);
+      }
+    });
+
+    logger.info('📅 Agendamento de relatório semanal configurado (segundas às 9 AM)');
+  }
+
+  /**
+   * Gerar relatório sob demanda
+   */
+  async generateOnDemandReport(reportType, startDate, endDate) {
     try {
-        const result = await pool.query(sql, ['Pendente']);
-        const allProcessedRows = result.rows;
+      logger.info(`📊 Gerando relatório sob demanda: ${reportType} (${startDate} a ${endDate})`);
 
-        if (allProcessedRows.length === 0) {
-            console.log("Nenhuma infração processada (Validada, Rejeitada, etc.) no banco para reportar.");
-            worksheet.addRow({ data: 'Nenhum dado processado encontrado.' });
-            await workbook.xlsx.writeFile(FILE_PATH); 
-            return;
-        }
+      const report = await this.generateReport(reportType, startDate, endDate);
 
-        console.log(`A recriar relatório com ${allProcessedRows.length} infrações processadas.`);
-        
-        allProcessedRows.forEach(row => {
-            // [MUDANÇA V2.0] Usa validated_at (horário de confirmação) para Data/Hora. Se Validated_at não existir, usa capture_timestamp.
-            const dateSource = row.validated_at || row.capture_timestamp;
-            const date = new Date(dateSource);
-            const imageUrl = `${process.env.URL_BASE_IMAGEM}${row.image_filename}`; 
-            
-            const formattedDate = date.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-            const formattedTime = date.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+      logger.info(`✅ Relatório sob demanda gerado: ${report.filename}`);
+      return report;
 
-            worksheet.addRow({
-                id: row.id,
-                data: formattedDate, 
-                horario: formattedTime,
-                placa: row.license_plate, 
-                status: row.status,
-                camera_id: row.camera_id, 
-                processed_by: row.processed_by || 'N/A', // V2.0: Nome do Processador
-                link: { text: 'Ver Imagem', hyperlink: imageUrl }
-            });
-        });
-        
-        for (let i = 0; i < MAX_RETRIES; i++) {
-            try {
-                await workbook.xlsx.writeFile(FILE_PATH);
-                console.log("Planilha de infrações recriada com sucesso.");
-                return;
-            } catch (err) {
-                if (err.code === 'EBUSY' && i < MAX_RETRIES - 1) {
-                    console.warn(`ERRO EBUSY na escrita (tentativa ${i + 1}/${MAX_RETRIES}). A tentar escrever novamente em ${RETRY_DELAY_MS / 1000}s...`);
-                    await delay(RETRY_DELAY_MS);
-                } else {
-                    console.error("ERRO FINAL ao salvar a planilha de infrações:", err);
-                    return;
-                }
-            }
-        }
-    } catch (err) {
-        console.error("ERRO ao gerar o relatório de infrações (query):", err);
+    } catch (error) {
+      logger.error('❌ Erro ao gerar relatório sob demanda:', error);
+      throw error;
     }
-};
+  }
 
-// [CORREÇÃO DE RACE CONDITION]
-db.ready.then(() => {
-    console.log('Database está pronto, iniciando o report worker.');
-    cron.schedule('*/3 * * * *', () => {
-        generateReport();
-    }, { scheduled: true, timezone: "America/Sao_Paulo" });
+  /**
+   * Gerar relatório completo
+   */
+  async generateCompleteReport(startDate, endDate, type = 'custom') {
+    try {
+      logger.info(`📊 Gerando relatório completo (${type}): ${startDate} a ${endDate}`);
 
-    console.log('Agendador do Report Worker (com Descartadas) configurado para rodar a cada 3 minutos.');
-    generateReport();
-}).catch(err => {
-    console.error("Report-worker não pôde iniciar:", err);
-});
+      const reports = {
+        autuacoes: null,
+        evidencias: null,
+        processamento: null,
+        qualidade: null,
+        usuarios: null
+      };
+
+      // Gerar todos os relatórios em paralelo
+      const [autuacaoResult, processamentResult, qualidadeResult, usuariosResult] = await Promise.all([
+        AutoacaoReportWorker.generateAutuacaoReport(startDate, endDate).catch(e => {
+          logger.warn('⚠️ Erro ao gerar relatório de autuações:', e.message);
+          return null;
+        }),
+        EvidenceReportWorker.generateProcessingReport(startDate, endDate).catch(e => {
+          logger.warn('⚠️ Erro ao gerar relatório de processamento:', e.message);
+          return null;
+        }),
+        EvidenceReportWorker.generateQualityReport(startDate, endDate).catch(e => {
+          logger.warn('⚠️ Erro ao gerar relatório de qualidade:', e.message);
+          return null;
+        }),
+        EvidenceReportWorker.generateUsersReport().catch(e => {
+          logger.warn('⚠️ Erro ao gerar relatório de usuários:', e.message);
+          return null;
+        })
+      ]);
+
+      reports.autuacoes = autuacaoResult;
+      reports.evidencias = await AutoacaoReportWorker.generateEvidencesReport(startDate, endDate).catch(e => {
+        logger.warn('⚠️ Erro ao gerar relatório de evidências:', e.message);
+        return null;
+      });
+      reports.processamento = processamentResult;
+      reports.qualidade = qualidadeResult;
+      reports.usuarios = usuariosResult;
+
+      // Registrar no banco de dados
+      await this.saveReportMetadata(type, startDate, endDate, reports);
+
+      logger.info(`✅ Relatório completo (${type}) gerado com sucesso`);
+      return reports;
+
+    } catch (error) {
+      logger.error('❌ Erro ao gerar relatório completo:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Gerar um tipo específico de relatório
+   */
+  async generateReport(reportType, startDate, endDate) {
+    try {
+      logger.info(`📊 Gerando relatório: ${reportType} (${startDate} a ${endDate})`);
+
+      let result;
+
+      switch (reportType) {
+        case 'autuacoes':
+          result = await AutoacaoReportWorker.generateAutuacaoReport(startDate, endDate);
+          break;
+
+        case 'evidencias':
+          result = await AutoacaoReportWorker.generateEvidencesReport(startDate, endDate);
+          break;
+
+        case 'processamento':
+          result = await EvidenceReportWorker.generateProcessingReport(startDate, endDate);
+          break;
+
+        case 'qualidade':
+          result = await EvidenceReportWorker.generateQualityReport(startDate, endDate);
+          break;
+
+        case 'usuarios':
+          result = await EvidenceReportWorker.generateUsersReport();
+          break;
+
+        case 'completo':
+          result = await this.generateCompleteReport(startDate, endDate, 'custom');
+          break;
+
+        default:
+          throw new Error(`Tipo de relatório desconhecido: ${reportType}`);
+      }
+
+      return result;
+
+    } catch (error) {
+      logger.error(`❌ Erro ao gerar relatório ${reportType}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Salvar metadados do relatório no banco de dados
+   */
+  async saveReportMetadata(type, startDate, endDate, reports) {
+    const client = await pool.connect();
+    try {
+      const query = `
+        INSERT INTO reports_metadata (
+          report_type,
+          start_date,
+          end_date,
+          data,
+          generated_at
+        ) VALUES ($1, $2, $3, $4, NOW())
+        RETURNING id
+      `;
+
+      const data = JSON.stringify({
+        type,
+        reports,
+        generatedAt: new Date().toISOString()
+      });
+
+      const result = await client.query(query, [type, startDate, endDate, data]);
+      logger.info(`✅ Metadados do relatório salvos: ID ${result.rows[0].id}`);
+
+    } catch (error) {
+      logger.warn('⚠️ Erro ao salvar metadados do relatório:', error.message);
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * Listar relatórios disponíveis
+   */
+  async listReports() {
+    try {
+      const files = await fs.readdir(this.reportsDir);
+
+      const reports = await Promise.all(
+        files.map(async (file) => {
+          const filepath = path.join(this.reportsDir, file);
+          const stats = await fs.stat(filepath);
+
+          return {
+            filename: file,
+            size: stats.size,
+            createdAt: stats.birthtime,
+            modifiedAt: stats.mtime,
+            url: `/reports/${file}`
+          };
+        })
+      );
+
+      // Ordenar por data de modificação (mais recentes primeiro)
+      reports.sort((a, b) => b.modifiedAt - a.modifiedAt);
+
+      logger.info(`📋 ${reports.length} relatórios listados`);
+      return reports;
+
+    } catch (error) {
+      logger.error('❌ Erro ao listar relatórios:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Obter relatório por nome
+   */
+  async getReport(filename) {
+    try {
+      const filepath = path.join(this.reportsDir, filename);
+
+      // Validar segurança (evitar path traversal)
+      if (!filepath.startsWith(this.reportsDir)) {
+        throw new Error('Acesso negado: caminho inválido');
+      }
+
+      const stats = await fs.stat(filepath);
+
+      if (!stats.isFile()) {
+        throw new Error('Arquivo não encontrado');
+      }
+
+      logger.info(`📥 Relatório acessado: ${filename}`);
+
+      return {
+        filename,
+        filepath,
+        size: stats.size,
+        createdAt: stats.birthtime
+      };
+
+    } catch (error) {
+      logger.error('❌ Erro ao obter relatório:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Deletar relatório
+   */
+  async deleteReport(filename) {
+    try {
+      const filepath = path.join(this.reportsDir, filename);
+
+      // Validar segurança
+      if (!filepath.startsWith(this.reportsDir)) {
+        throw new Error('Acesso negado: caminho inválido');
+      }
+
+      await fs.unlink(filepath);
+      logger.info(`🗑️ Relatório deletado: ${filename}`);
+
+      return { success: true, message: 'Relatório deletado com sucesso' };
+
+    } catch (error) {
+      logger.error('❌ Erro ao deletar relatório:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Limpar relatórios antigos
+   */
+  async cleanupOldReports(daysOld = 30) {
+    try {
+      logger.info(`🧹 Limpando relatórios com mais de ${daysOld} dias`);
+
+      const files = await fs.readdir(this.reportsDir);
+      const now = Date.now();
+      const maxAge = daysOld * 24 * 60 * 60 * 1000;
+
+      let deletedCount = 0;
+      let totalSize = 0;
+
+      for (const file of files) {
+        const filepath = path.join(this.reportsDir, file);
+        const stats = await fs.stat(filepath);
+        const age = now - stats.mtimeMs;
+
+        if (age > maxAge) {
+          await fs.unlink(filepath);
+          deletedCount++;
+          totalSize += stats.size;
+          logger.info(`🗑️ Deletado: ${file} (${(stats.size / 1024 / 1024).toFixed(2)} MB)`);
+        }
+      }
+
+      logger.info(`✅ ${deletedCount} relatórios antigos deletados (${(totalSize / 1024 / 1024).toFixed(2)} MB liberados)`);
+      return { deletedCount, totalSize };
+
+    } catch (error) {
+      logger.error('❌ Erro ao limpar relatórios antigos:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Obter estatísticas de relatórios
+   */
+  async getReportStats() {
+    try {
+      const files = await fs.readdir(this.reportsDir);
+      let totalSize = 0;
+      let oldestFile = null;
+      let newestFile = null;
+
+      for (const file of files) {
+        const filepath = path.join(this.reportsDir, file);
+        const stats = await fs.stat(filepath);
+        totalSize += stats.size;
+
+        if (!oldestFile || stats.birthtime < oldestFile.birthtime) {
+          oldestFile = { filename: file, birthtime: stats.birthtime };
+        }
+
+        if (!newestFile || stats.birthtime > newestFile.birthtime) {
+          newestFile = { filename: file, birthtime: stats.birthtime };
+        }
+      }
+
+      return {
+        totalReports: files.length,
+        totalSize: (totalSize / 1024 / 1024).toFixed(2) + ' MB',
+        oldestReport: oldestFile?.filename || 'N/A',
+        newestReport: newestFile?.filename || 'N/A'
+      };
+
+    } catch (error) {
+      logger.error('❌ Erro ao obter estatísticas de relatórios:', error);
+      throw error;
+    }
+  }
+}
+
+// Exportar instância
+module.exports = new ReportWorker();
+
+// Se executado diretamente
+if (require.main === module) {
+  const worker = new ReportWorker();
+
+  console.log('✅ ReportWorker iniciado');
+  console.log('📅 Agendamentos configurados:');
+  console.log('  - Limpeza de relatórios: 2 AM diariamente');
+  console.log('  - Relatório diário: 8 AM diariamente');
+  console.log('  - Relatório semanal: 9 AM segundas-feiras');
+  console.log('\n⏳ Aguardando agendamentos...');
+
+  // Manter o processo rodando
+  process.on('SIGINT', () => {
+    console.log('\n👋 ReportWorker finalizado');
+    process.exit(0);
+  });
+}

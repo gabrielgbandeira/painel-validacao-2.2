@@ -3,75 +3,249 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Relatórios - Painel Panavideo</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
-    <link rel="stylesheet" href="style.css">
+    <meta name="description" content="Painel de Relatórios - Geração de Relatórios em Excel">
+    <title>Painel de Relatórios | Painel Validação 2.2</title>
+    
+    <!-- Estilos -->
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/responsive.css">
+    
+    <style>
+        .reports-container {
+            margin-top: 24px;
+        }
+
+        .filter-section {
+            background-color: #fff;
+            padding: 24px;
+            border-radius: 12px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+            margin-bottom: 24px;
+        }
+
+        .filter-section h3 {
+            margin-bottom: 16px;
+            padding-bottom: 12px;
+            border-bottom: 2px solid #dee2e6;
+        }
+
+        .filter-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr 1fr;
+            gap: 16px;
+            align-items: flex-end;
+        }
+
+        .form-group {
+            margin-bottom: 0;
+        }
+
+        .filter-actions {
+            display: flex;
+            gap: 12px;
+        }
+
+        .filter-actions .btn {
+            flex: 1;
+        }
+
+        .table-container {
+            background-color: #fff;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        .table-header {
+            padding: 16px;
+            background-color: #f8f9fa;
+            border-bottom: 1px solid #dee2e6;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .table-header h3 {
+            margin: 0;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        thead {
+            background-color: #f8f9fa;
+        }
+
+        th {
+            padding: 12px 16px;
+            text-align: left;
+            font-weight: 600;
+            border-bottom: 2px solid #dee2e6;
+            color: #212529;
+        }
+
+        td {
+            padding: 12px 16px;
+            border-bottom: 1px solid #dee2e6;
+        }
+
+        tbody tr:hover {
+            background-color: #f8f9fa;
+        }
+
+        .table-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .btn-sm {
+            padding: 6px 12px;
+            font-size: 12px;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 48px 16px;
+            color: #6c757d;
+        }
+
+        .empty-state-icon {
+            font-size: 48px;
+            margin-bottom: 16px;
+        }
+
+        @media (max-width: 1024px) {
+            .filter-row {
+                grid-template-columns: 1fr 1fr;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .filter-row {
+                grid-template-columns: 1fr;
+            }
+
+            .filter-actions {
+                flex-direction: column;
+            }
+
+            .filter-actions .btn {
+                width: 100%;
+            }
+
+            table {
+                font-size: 12px;
+            }
+
+            th, td {
+                padding: 8px;
+            }
+
+            .table-actions {
+                flex-direction: column;
+            }
+
+            .table-actions .btn {
+                width: 100%;
+            }
+        }
+    </style>
 </head>
 <body>
-    <nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm">
-        <div class="container-fluid">
-            <a class="navbar-brand" href="#">
-                <span class="navbar-brand-text">Panavideo</span>
-            </a>
-
-            <button class="navbar-toggler ms-2" type="button" data-bs-toggle="collapse" data-bs-target="#mainNavbarCollapse" aria-controls="mainNavbarCollapse" aria-expanded="false" aria-label="Toggle navigation">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-
-            <div class="d-flex justify-content-center flex-grow-1 ms-auto me-auto position-absolute start-50 translate-middle-x">
-                <span class="navbar-text h5 mb-0 d-none d-lg-block">
-                    Relatórios do Sistema
-                </span>
-            </div>
-
-            <div class="collapse navbar-collapse" id="mainNavbarCollapse">
-                <ul class="navbar-nav ms-auto">
-                     <li id="validation-link-li" class="nav-item">
-                        <a class="nav-link" href="index.html">Painel de Processamento</a>
-                    </li>
-                    <li id="homologation-link-li" class="nav-item">
-                        <a class="nav-link" href="autuacao.html">Painel de Autuação</a>
-                    </li>
-                    <li id="admin-link-li" class="nav-item">
-                        <a class="nav-link" href="admin.html">Administração</a>
-                    </li>
-                     <li class="nav-item ms-lg-2"> 
-                        <a class="nav-link" href="#" id="logout-btn">
-                            <i class="fas fa-sign-out-alt me-1"></i> Sair
-                        </a>
-                    </li>
-                </ul>
+    <!-- Header -->
+    <header>
+        <div class="header-content">
+            <div class="logo">🎯 Painel Validação 2.2</div>
+            <nav>
+                <a href="index.html">Processamento</a>
+                <a href="autuacao.html">Autuação</a>
+                <a href="admin.html">Administração</a>
+                <a href="reports.html" class="active">Relatórios</a>
+            </nav>
+            <div class="user-info">
+                <span class="user-badge" id="userRole">Carregando...</span>
+                <button class="btn btn-secondary btn-sm" id="btnLogout">Logout</button>
             </div>
         </div>
-    </nav>
-    
-    <div class="container mt-4">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <h3>Relatórios Disponíveis</h3>
-            <button id="refresh-reports" class="btn btn-outline-primary">
-                <i class="fas fa-sync-alt me-2"></i>Atualizar Lista
-            </button>
+    </header>
+
+    <!-- Conteúdo Principal -->
+    <main class="container">
+        <div class="mt-3">
+            <h1>📊 Painel de Relatórios</h1>
+            <p class="text-muted">Gere e baixe relatórios em Excel com os dados do sistema</p>
         </div>
-        <div class="card shadow-sm">
-            <div class="card-body">
-                <table class="table table-hover mb-0">
+
+        <!-- Alert -->
+        <div id="alert" class="alert" style="display: none;"></div>
+
+        <!-- Seção de Filtros -->
+        <div class="reports-container">
+            <div class="filter-section">
+                <h3>Gerar Novo Relatório</h3>
+                
+                <div class="filter-row">
+                    <div class="form-group">
+                        <label for="startDate" class="required">Data Inicial</label>
+                        <input type="date" id="startDate" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="endDate" class="required">Data Final</label>
+                        <input type="date" id="endDate" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="reportType" class="required">Tipo de Relatório</label>
+                        <select id="reportType" required>
+                            <option value="">Selecione um tipo</option>
+                            <option value="autuacoes">Autuações</option>
+                            <option value="evidencias">Evidências</option>
+                            <option value="usuarios">Usuários</option>
+                            <option value="completo">Relatório Completo</option>
+                        </select>
+                    </div>
+
+                    <div class="filter-actions">
+                        <button class="btn btn-primary" id="btnGenerateReport">📥 Gerar</button>
+                        <button class="btn btn-secondary" id="btnRefresh">🔄 Atualizar</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tabela de Relatórios -->
+            <div class="table-container">
+                <div class="table-header">
+                    <h3>Relatórios Disponíveis</h3>
+                </div>
+                <table id="reportsTable">
                     <thead>
                         <tr>
-                            <th scope="col">Nome do Ficheiro</th>
-                            <th scope="col">Última Modificação</th>
-                            <th scope="col">Ações</th>
+                            <th>Nome do Arquivo</th>
+                            <th>Data de Criação</th>
+                            <th>Ações</th>
                         </tr>
                     </thead>
-                    <tbody id="report-list">
-                        </tbody>
+                    <tbody>
+                        <tr>
+                            <td colspan="3" style="text-align: center; color: #6c757d;">Carregando...</td>
+                        </tr>
+                    </tbody>
                 </table>
             </div>
         </div>
-    </div>
+    </main>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="reports.js"></script>
-    <script src="logout.js"></script>
+    <!-- Footer -->
+    <footer>
+        <p>&copy; 2025 Painel Validação 2.2 | Sistema de Monitoramento de Segurança Pública</p>
+    </footer>
+
+    <!-- Scripts -->
+    <script src="js/api.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/reports.js"></script>
 </body>
 </html>

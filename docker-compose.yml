@@ -1,0 +1,177 @@
+version: '3.8'
+
+services:
+  # ========================================
+  # PostgreSQL Database
+  # ========================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: painel-validacao-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: painel_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-painel_password_123}
+      POSTGRES_DB: painel_validacao
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=pt_BR.UTF-8"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/scripts/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+      - ./backend/scripts/seed-data.sql:/docker-entrypoint-initdb.d/02-seed.sql
+    networks:
+      - painel-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U painel_user -d painel_validacao"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ========================================
+  # Backend API
+  # ========================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: painel-validacao-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3002
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: painel_user
+      DB_PASSWORD: ${DB_PASSWORD:-painel_password_123}
+      DB_NAME: painel_validacao
+      JWT_SECRET: ${JWT_SECRET:-sua_chave_jwt_super_secreta_aqui_com_minimo_32_caracteres}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+      FTP_HOST: ${FTP_HOST:-192.168.1.100}
+      FTP_PORT: ${FTP_PORT:-21}
+      FTP_USER: ${FTP_USER:-camera_user}
+      FTP_PASSWORD: ${FTP_PASSWORD:-camera_password}
+      LOG_LEVEL: info
+    ports:
+      - "3002:3002"
+    volumes:
+      - ./backend:/app
+      - ./images:/var/www/v2.0/images
+      - ./logs:/var/www/v2.0/logs
+      - /app/node_modules
+    networks:
+      - painel-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3002/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ========================================
+  # Frontend (Nginx)
+  # ========================================
+  frontend:
+    image: nginx:alpine
+    container_name: painel-validacao-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+    volumes:
+      - ./frontend/public:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./logs/nginx:/var/log/nginx
+    networks:
+      - painel-network
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/index.html"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ========================================
+  # Reverse Proxy (Nginx)
+  # ========================================
+  nginx:
+    image: nginx:alpine
+    container_name: painel-validacao-proxy
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - frontend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./logs/nginx:/var/log/nginx
+      - ./certs:/etc/nginx/certs:ro
+    networks:
+      - painel-network
+    environment:
+      - NGINX_HOST=localhost
+      - NGINX_PORT=80
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ========================================
+  # Redis (Opcional - Cache)
+  # ========================================
+  redis:
+    image: redis:7-alpine
+    container_name: painel-validacao-cache
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - painel-network
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redis_password_123}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  painel-network:
+    driver: bridge
